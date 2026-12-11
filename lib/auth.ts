@@ -5,6 +5,9 @@ import bcrypt from "bcryptjs";
 import { sql, ensureSchema, type User } from "./db";
 import { SESSION_COOKIE, verifySession } from "./session";
 
+/** Env values pasted from chat can carry spaces, quotes or backticks around them. */
+const clean = (v: string | undefined) => v?.trim().replace(/^[`'"]+|[`'"]+$/g, "").trim();
+
 export const stripeOn = () => Boolean(process.env.STRIPE_SECRET_KEY);
 
 /** Approved and paid (or comped, or billing not switched on yet). Admins always. */
@@ -49,9 +52,9 @@ export async function checkLogin(email: string, pw: string): Promise<User | null
   const em = email.trim().toLowerCase();
   const admins = (await sql()`select count(*)::int as n from users where role = 'admin'`) as unknown as { n: number }[];
   if (admins[0].n === 0) {
-    const ae = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    const ap = process.env.ADMIN_PASSWORD?.trim();
-    if (ae && ap && em === ae && password.trim() === ap) {
+    const ae = clean(process.env.ADMIN_EMAIL)?.toLowerCase();
+    const ap = clean(process.env.ADMIN_PASSWORD);
+    if (ae && ap && em === ae && clean(password) === ap) {
       const hash = await hashPassword(ap);
       await sql()`insert into users (email, name, password_hash, role, status, approved_at)
         values (${ae}, ${"Shane Renard"}, ${hash}, 'admin', 'approved', now())
@@ -69,8 +72,8 @@ export async function checkLogin(email: string, pw: string): Promise<User | null
 export async function adminSetupHint(email: string): Promise<string | null> {
   const admins = (await sql()`select count(*)::int as n from users where role = 'admin'`) as unknown as { n: number }[];
   if (admins[0].n > 0) return null;
-  const ae = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const ap = process.env.ADMIN_PASSWORD?.trim();
+  const ae = clean(process.env.ADMIN_EMAIL)?.toLowerCase();
+  const ap = clean(process.env.ADMIN_PASSWORD);
   if (!ae || !ap) return "Setup isn't finished: ADMIN_EMAIL and ADMIN_PASSWORD aren't in this deployment. Add them in Vercel (Settings > Environment Variables, tick Production and Preview), then redeploy.";
   if (email.trim().toLowerCase() !== ae) return `The first admin sign-in must use the ADMIN_EMAIL set in Vercel, which starts with "${ae.slice(0, 3)}".`;
   return "The email is right but the password doesn't match ADMIN_PASSWORD in Vercel. Check for a typo or extra space there, then redeploy.";
