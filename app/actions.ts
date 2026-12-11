@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { checkLogin, hashPassword, getUser, requireAdmin, requireMember } from "@/lib/auth";
+import { adminSetupHint, checkLogin, hashPassword, getUser, requireAdmin, requireMember } from "@/lib/auth";
 import { sql, ensureSchema, type User } from "@/lib/db";
 import { SESSION_COOKIE, cookieOptions, signSession } from "@/lib/session";
 import { AD_SLOTS, COUNTIES, PARTNER_CATS, PLANS, TYPES } from "@/lib/config";
@@ -27,7 +27,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const password = String(form.get("password") || "");
   if (!email || !password) return { error: "Enter your email and password.", values: keep(form, "email") };
   const u = await checkLogin(email, password);
-  if (!u) return { error: "That email and password don't match an active membership.", values: keep(form, "email") };
+  if (!u) return { error: (await adminSetupHint(email)) ?? "That email and password don't match an active membership.", values: keep(form, "email") };
   await startSession(u);
   redirect("/search");
 }
