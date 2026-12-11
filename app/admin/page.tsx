@@ -3,7 +3,7 @@ import { requireAdmin, hasAccess } from "@/lib/auth";
 import { sql, type User } from "@/lib/db";
 import { PLANS, AD_SLOTS, PARTNER_CATS, planName } from "@/lib/config";
 import { money } from "@/lib/format";
-import { addAd, addPartner, deletePartner, markAdRequest, removeSamples, setComped, setListingStatus, setUserStatus, toggleAd, toggleFeatured } from "@/app/actions";
+import { addAd, addPartner, adminResetLink, deletePartner, markAdRequest, removeSamples, setComped, setListingStatus, setUserStatus, toggleAd, toggleFeatured } from "@/app/actions";
 import { ActionForm } from "@/components/Forms";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ const TABS = [["applications", "Applications"], ["listings", "Listings"], ["memb
 const d = (x: Date | string) => new Date(x).toLocaleDateString("en-US", { timeZone: "America/Chicago" });
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const tab = (await searchParams).tab || "applications";
   const users = (await sql()`select * from users order by created_at desc`) as unknown as User[];
   const listings = (await sql()`select l.id, l.title, l.type, l.city, l.county, l.price, l.status, l.featured, l.want_rehab, l.sample, l.created_at, u.name as owner, u.email as owner_email
@@ -111,7 +111,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                   <td data-l="Member"><b>{u.name}</b><br /><span className="small">{u.email}</span></td>
                   <td data-l="Type">{u.role === "admin" ? "Admin" : u.member_type}</td>
                   <td data-l="Plan">{planName(u.plan)}</td>
-                  <td data-l="Status"><span className={`tag ${u.status === "approved" ? "ok" : u.status === "pending" ? "warn" : "bad"}`}>{u.status}</span></td>
+                  <td data-l="Status"><span className={`tag ${u.status === "approved" ? "ok" : u.status === "pending" ? "warn" : "bad"}`}>{u.status}</span>{u.reset_requested_at && <><br /><span className="tag warn">Asked for password reset {d(u.reset_requested_at)}</span></>}</td>
                   <td data-l="Billing">{u.comped ? "Complimentary" : u.sub_status || "—"}</td>
                   <td data-l="Action">{u.role !== "admin" && (
                     <div className="row">
@@ -119,6 +119,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                       {u.status === "approved" ? <form action={setUserStatus.bind(null, u.id, "suspended")}><button className="b sm">Suspend</button></form>
                         : <form action={setUserStatus.bind(null, u.id, "approved")}><button className="b sm">Approve</button></form>}
                     </div>
+                  )}
+                  {u.id !== me.id && u.status !== "declined" && u.status !== "suspended" && (
+                    <ActionForm action={adminResetLink.bind(null, u.id)} submit="Create password reset link" primary={false} />
                   )}</td>
                 </tr>
               ))}

@@ -12,7 +12,7 @@ export default function LoginPage() {
           <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         </ActionForm>
         <p>Not a member yet? <Link href="/apply">Apply for membership</Link>.</p>
-        <p className="small mute">Forgot your password? Call (920) 606-4436 and we'll reset it.</p>
+        <p><Link href="/forgot">Forgot your password?</Link></p>
       </div>
     </main>
   );

@@ -44,6 +44,7 @@ export type User = {
   comped: boolean;
   stripe_customer_id: string | null;
   sub_status: string | null;
+  reset_requested_at: string | null;
   created_at: string;
 };
 

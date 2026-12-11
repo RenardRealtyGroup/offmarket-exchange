@@ -6,8 +6,9 @@ import { revalidatePath } from "next/cache";
 import { adminSetupHint, checkLogin, hashPassword, getUser, requireAdmin, requireMember } from "@/lib/auth";
 import { sql, ensureSchema, type User } from "@/lib/db";
 import { SESSION_COOKIE, cookieOptions, signSession } from "@/lib/session";
-import { AD_SLOTS, COUNTIES, PARTNER_CATS, PLANS, TYPES } from "@/lib/config";
+import { AD_SLOTS, BRAND, COUNTIES, PARTNER_CATS, PLANS, TYPES } from "@/lib/config";
 import { num } from "@/lib/format";
+import { ADMIN_LINK_HOURS, EMAIL_LINK_MINUTES, createResetLink, emailOn, findReset, recentlyRequested, sendResetEmail } from "@/lib/reset";
 
 export type FormState = { error?: string; ok?: string; values?: Record<string, string> } | undefined;
 
@@ -68,6 +69,40 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   if (!ok) return { error: "Your current password is not right." };
   await sql()`update users set password_hash = ${await hashPassword(next)} where id = ${u.id}`;
   return { ok: "Password changed." };
+}
+
+/** "Forgot password" on the sign-in page. Answers the same way whether or not the email has an account. */
+export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
+  const email = str(form, "email").toLowerCase();
+  if (!EMAIL.test(email)) return { error: "Enter the email you signed up with.", values: keep(form, "email") };
+  await ensureSchema();
+  const rows = (await sql()`select id, name, email from users where email = ${email} and status not in ('declined', 'suspended')`) as unknown as Pick<User, "id" | "name" | "email">[];
+  const u = rows[0];
+  if (emailOn()) {
+    if (u && !(await recentlyRequested(u.id))) {
+      const sent = await sendResetEmail(u.email, u.name, await createResetLink(u.id, EMAIL_LINK_MINUTES, "member"));
+      if (!sent) await sql()`update users set reset_requested_at = now() where id = ${u.id}`;
+    }
+    return { ok: `If that email has a membership, a reset link is on its way. It expires in ${EMAIL_LINK_MINUTES} minutes. Nothing in your inbox? Check spam, or call ${BRAND.phone}.` };
+  }
+  if (u) await sql()`update users set reset_requested_at = now() where id = ${u.id}`;
+  return { ok: `If that email has a membership, your request is in. We will send your reset link personally, usually the same business day. Need it sooner? Call ${BRAND.phone}.` };
+}
+
+/** The page a reset link opens. Sets the new password, retires every open link for the account, and signs the person in. */
+export async function resetPassword(token: string, _: FormState, form: FormData): Promise<FormState> {
+  const next = String(form.get("next") || "");
+  const again = String(form.get("again") || "");
+  if (next.length < 10) return { error: "Choose a password of at least 10 characters." };
+  if (next !== again) return { error: "The two passwords don't match." };
+  const r = await findReset(token);
+  if (!r) return { error: "This reset link has expired or was already used. Ask for a new one from the sign-in page." };
+  const used = await sql()`update password_resets set used_at = now() where id = ${r.id} and used_at is null returning id`;
+  if (!used.length) return { error: "This reset link was already used. Ask for a new one from the sign-in page." };
+  await sql()`update users set password_hash = ${await hashPassword(next)}, reset_requested_at = null where id = ${r.user_id}`;
+  await sql()`update password_resets set used_at = now() where user_id = ${r.user_id} and used_at is null`;
+  await startSession({ id: r.user_id, role: r.role, name: r.name });
+  redirect("/search");
 }
 
 // ---------- Member actions ----------
@@ -181,6 +216,19 @@ export async function setUserStatus(id: number, status: "approved" | "declined" 
   await requireAdmin();
   await sql()`update users set status = ${status}, approved_at = case when ${status} = 'approved' then now() else approved_at end where id = ${id} and role <> 'admin'`;
   revalidatePath("/admin");
+}
+
+/** Admin > Members: makes a one-time reset link for Shane to text or email to the member. */
+export async function adminResetLink(id: number, _: FormState, __: FormData): Promise<FormState> {
+  await requireAdmin();
+  const rows = (await sql()`select id, name, status from users where id = ${id}`) as unknown as Pick<User, "id" | "name" | "status">[];
+  const u = rows[0];
+  if (!u) return { error: "That member no longer exists." };
+  if (u.status === "declined" || u.status === "suspended") return { error: "Approve this member first. Suspended and declined accounts can't sign in." };
+  const link = await createResetLink(u.id, ADMIN_LINK_HOURS * 60, "admin");
+  await sql()`update users set reset_requested_at = null where id = ${u.id}`;
+  revalidatePath("/admin");
+  return { ok: `Send this link to ${u.name}. It works once and expires in ${ADMIN_LINK_HOURS} hours:\n${link}` };
 }
 
 export async function setComped(id: number, comped: boolean) {

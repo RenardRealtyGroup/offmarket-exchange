@@ -14,6 +14,9 @@ Members-only off-market marketplace for verified Wisconsin investors and busines
 - **Members list deals** at `/post`; nothing goes live until an admin publishes it.
 - **Ad revenue**: search banner and listing sidebar slots (managed in Admin > Ads), sponsored listings pinned to the top,
   a partner directory (`/partners`), and a public `/advertise` page that collects advertiser requests.
+- **Password reset**: "Forgot your password?" on the sign-in page (`/forgot`). With `RESEND_API_KEY` and `EMAIL_FROM`
+  set, the member gets a one-time link by email (60 minutes). Without them, the request shows in Admin > Members and
+  Shane creates a one-time link there (24 hours) to text or email himself. Links open `/reset/<token>`.
 - **Admin** (`/admin`): applications, listings review, members and billing status, ads, partners.
 - 18 fictional sample listings load on first run. Admin > Listings > "Remove all sample listings" clears them.
 

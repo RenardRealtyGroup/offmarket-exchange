@@ -116,4 +116,16 @@ create table if not exists ads (
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+create table if not exists password_resets (
+  id serial primary key,
+  user_id integer not null references users(id) on delete cascade,
+  token_hash text not null unique,
+  source text not null default 'member',
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table users add column if not exists reset_requested_at timestamptz;
 `;
